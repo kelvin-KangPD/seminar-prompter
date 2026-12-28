@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>세미나 프롬프터</title>
+<script>
+// QR로 들어온 기기: #p…(프롬프터) #r…(리모컨) #s…(발표 화면) #o…(조작자 2) → 바로 그 화면으로
+{ const m = /^#([prso])([a-z0-9]{20})$/.exec(location.hash); if (m) location.replace('present.html?join=1&' + { p: 'screen=tab', r: 'mode=remote', s: 'mode=slides', o: 'mode=operator' }[m[1]] + '#' + m[2]); }
+</script>
+<style>
+:root{--bg:#0d1017;--panel:#151a24;--line:#2a3140;--fg:#f2f4f8;--dim:#9aa5b8;--accent:#ffd400}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--fg);line-height:1.55;word-break:keep-all;
+  font-family:Pretendard,"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif}
+main{max-width:920px;margin:0 auto;padding:48px 20px 80px}
+h1{font-size:30px;margin:0 0 4px}
+h2{font-size:19px;margin:44px 0 12px}
+p{margin:0}
+.dim{color:var(--dim);font-size:15px}
+button{font:inherit;font-weight:700;border:1px solid var(--line);background:#1f2633;color:var(--fg);border-radius:8px;padding:9px 16px;cursor:pointer}
+button:hover{background:#2a3344}
+button:focus-visible,#drop:focus-visible{outline:3px solid #6ea8ff;outline-offset:2px}
+button.main{background:var(--accent);border-color:var(--accent);color:#000}
+button:disabled{opacity:.4;cursor:default}
+#drop{display:block;margin-top:26px;padding:42px 20px;text-align:center;border:2px dashed #44506a;border-radius:14px;background:var(--panel);cursor:pointer}
+#drop.over{border-color:var(--accent);background:#1e2230}
+#drop strong{display:block;font-size:21px;margin-bottom:6px}
+#files{display:none}
+#picked{margin-top:16px;display:none;flex-wrap:wrap;gap:12px 24px;align-items:center;padding:16px 18px;background:var(--panel);border-radius:12px}
+#picked.on{display:flex}
+#picked dl{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin:0;flex:1 1 320px;min-width:0}
+#picked dt{color:var(--dim)}
+#picked dd{margin:0;overflow-wrap:anywhere}
+#msg{margin-top:14px;white-space:pre-line;min-height:1.5em}
+#msg.err{color:#ff9d9d}
+#list{display:grid;gap:12px}
+.deck{display:flex;gap:16px;align-items:center;padding:12px;background:var(--panel);border-radius:12px}
+.deck img{width:150px;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:6px;flex:none}
+.deck div{flex:1;min-width:0}
+.deck b{display:block;font-size:17px;overflow-wrap:anywhere}
+.deck span{display:flex;gap:8px;flex:none}
+.cloudhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:44px 0 12px}.cloudhead h2{margin:0;flex:1}
+#cloud{display:grid;gap:12px}
+#login{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:16px 18px;background:var(--panel);border-radius:12px}
+#login input[type=password]{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:#0d1017;color:var(--fg)}
+[hidden]{display:none!important}
+@media(max-width:640px){.deck{flex-wrap:wrap}.deck img{width:100px}.deck span{width:100%}.deck .main{flex:1}}
+</style>
+</head>
+<body>
+<main>
+  <h1>세미나 프롬프터</h1>
+  <p class="dim">넣은 파일은 이 브라우저 안에만 저장돼요. 「구글에 올리기」를 누른 자료만 구글 드라이브에 올라가요.</p>
+
+  <label id="drop" tabindex="0">
+    <strong>PDF와 PPT를 여기에 끌어다 놓으세요</strong>
+    <span class="dim">PDF는 슬라이드 그림, PPTX는 발표자 노트(대본)·영상·GIF로 써요.<br>PDF 대신 PNG·JPG 여러 장을 넣어도 돼요. 눌러서 고를 수도 있어요.</span>
+    <input id="files" type="file" multiple accept=".pdf,.pptx,.png,.jpg,.jpeg">
+  </label>
+  <div id="picked">
+    <dl><dt>슬라이드</dt><dd id="pImg"></dd><dt>대본</dt><dd id="pPpt"></dd></dl>
+    <button id="reset">비우기</button><button id="make" class="main">자료 만들기</button>
+  </div>
+  <p id="msg" role="status"></p>
+
+  <h2>저장된 자료</h2>
+  <div id="list"></div>
+  <div class="cloudhead"><h2>구글에 저장된 자료</h2><button id="logout" hidden>비밀번호 잊기</button></div>
+  <form id="login" hidden><label>비밀번호 <input type="password" id="pw" autocomplete="current-password"></label><label class="dim"><input type="checkbox" id="keep"> 이 컴퓨터에 기억하기</label><button class="main">확인</button></form>
+  <p id="cmsg" class="dim"></p>
+  <div id="cloud"></div>
+</main>
+<script type="module">
+import { listDecks, saveDeck, removeDeck, readPptx, pdfToImages, sortImages, buildDeck, loadDeck } from './deck.js';
+import * as G from './cloud.js';
+const $ = s => document.querySelector(s);
+let pdf = null, pics = [], pptx = null, busy = false;
+
+const say = (t, err) => { $('#msg').textContent = t; $('#msg').classList.toggle('err', !!err); };
+function show(){
+  $('#picked').classList.toggle('on', !!(pdf || pics.length || pptx));
+  $('#pImg').textContent = pdf ? pdf.name : pics.length ? `그림 ${pics.length}장` : '아직 없어요. PDF나 그림을 넣어 주세요.';
+  $('#pPpt').textContent = pptx ? pptx.name : '없음 (대본 없이 만들고, 나중에 직접 쓸 수 있어요)';
+  $('#make').disabled = busy || !(pdf || pics.length);
+  $('#reset').disabled = busy;
+}
+function add(files){
+  if (busy) return;
+  say('');
+  const img = [], bad = [];
+  for (const f of files) {
+    if (/\.pdf$/i.test(f.name)) { pdf = f; pics = []; }
+    else if (/\.(png|jpe?g)$/i.test(f.name)) img.push(f);
+    else if (/\.pptx$/i.test(f.name) && !f.name.startsWith('~$')) pptx = f;
+    else bad.push(f.name);
+  }
+  if (img.length) { pics = sortImages(img); pdf = null; }
+  if (bad.length) say('쓸 수 없는 파일이에요: ' + bad.join(', ') + (bad.some(n => /\.ppt$/i.test(n)) ? '\n.ppt는 PowerPoint에서 .pptx로 저장해 주세요.' : ''), true);
+  show();
+}
+function reset(){ pdf = pptx = null; pics = []; $('#files').value = ''; show(); }
+
+$('#files').onchange = e => add(e.target.files);
+$('#drop').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#files').click(); } };
+addEventListener('dragover', e => { e.preventDefault(); $('#drop').classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('#drop').classList.remove('over'); });
+addEventListener('drop', e => { e.preventDefault(); $('#drop').classList.remove('over'); add(e.dataTransfer.files); });
+$('#reset').onclick = () => { reset(); say(''); };
+$('#make').onclick = async () => {
+  busy = true; show();
+  try {
+    const name = (pptx || pdf || pics[0]).name.replace(/\.[^.]+$/, '');
+    const ppt = pptx && await readPptx(pptx, (i, n) => say(`PPT에서 대본 읽는 중… ${i} / ${n}`));
+    const images = pdf ? await pdfToImages(pdf, (i, n) => say(`슬라이드 그림 만드는 중… ${i} / ${n}`)) : pics;
+    const { deck, warn } = await buildDeck({ name, images, ppt });
+    say('저장하는 중…');
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    await saveDeck(deck);
+    reset();
+    say(['만들었어요. 아래에서 「열기」를 누르세요.', ...warn].join('\n'));
+    await draw();
+  } catch (e) {
+    console.error(e);
+    say(e && e.name === 'QuotaExceededError' ? '브라우저 저장 공간이 부족해요. 안 쓰는 자료를 지우고 다시 해 주세요.' : '만들지 못했어요. ' + (e && e.message || e), true);
+  }
+  busy = false; show();
+};
+
+let urls = [];
+async function draw(){
+  urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+  const decks = await listDecks(), box = $('#list');
+  box.replaceChildren();
+  if (!decks.length) { const p = document.createElement('p'); p.className = 'dim'; p.textContent = '아직 없어요. 위에 파일을 넣어 만들어 주세요.'; box.append(p); return; }
+  for (const d of decks) {
+    const el = document.createElement('div'); el.className = 'deck';
+    el.innerHTML = '<img alt=""><div><b></b><p class="dim"></p></div><span><button class="del">삭제</button><button class="up" hidden>구글에 올리기</button><button class="main open">열기</button></span>';
+    const u = URL.createObjectURL(d.thumb); urls.push(u); el.querySelector('img').src = u;
+    el.querySelector('b').textContent = d.name;
+    el.querySelector('p').textContent = `${d.count}장 · 대본 ${d.notes}장` + (d.media ? ` · 영상·GIF·소리 ${d.media}장` : '') + ' · ' + new Date(d.created).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
+    el.querySelector('.open').onclick = () => { location.href = 'present.html?mode=operator&deck=' + d.id; };
+    el.querySelector('.del').onclick = async () => {
+      if (!confirm(`「${d.name}」을 이 브라우저에서 지울까요?\n고친 대본도 같이 지워지고 되돌릴 수 없어요.`)) return;
+      await removeDeck(d.id); localStorage.removeItem('prompter.shared.' + d.id); draw();
+    };
+    const up = el.querySelector('.up'); up.hidden = !G.ready(); up.onclick = () => send(d);
+    box.append(el);
+  }
+}
+
+/* ---------- 구글 저장 ---------- */
+const mb = n => (n / 1048576).toFixed(n < 1e7 ? 1 : 0) + 'MB';
+const csay = (t, err) => { $('#cmsg').textContent = t; $('#cmsg').style.color = err ? '#ff9d9d' : ''; };
+async function send(d){
+  if (busy) return;
+  if (!G.getPw()) { csay('비밀번호를 먼저 넣어 주세요.', true); $('#pw').focus(); return; }
+  busy = true; show();
+  try {
+    let deck = await loadDeck(d.id);
+    const key = 'prompter.shared.' + d.id, st = JSON.parse(localStorage.getItem(key) || '{}');
+    const size = deck.slides.reduce((a, s) => a + s.media.reduce((x, m) => x + m.blob.size, 0), 0);
+    const withMedia = size > 0 && confirm(`영상·GIF·소리(${mb(size)})도 같이 올릴까요?\n\n확인 = 같이 올리기 (오래 걸려요)\n취소 = 그림과 대본만 올리기`);
+    const go = force => G.upload(deck, { edits: st.edits || {}, withMedia, force, onStep: (a, b) => say(`구글에 올리는 중… ${mb(a)} / ${mb(b)}  (이 창을 닫지 마세요)`) });
+    let r;
+    try { r = await go(false); }
+    catch (e) { if (e.code !== 'conflict') throw e; if (!confirm('다른 컴퓨터에서 먼저 고쳐 올린 대본이 있어요.\n이 컴퓨터의 대본으로 덮어쓸까요?')) { say('올리지 않았어요.'); return; } r = await go(true); }
+    await saveDeck(r.deck);
+    if (st.edits) { delete st.edits; localStorage.setItem(key, JSON.stringify(st)); }     // 고친 대본이 원래 대본으로 합쳐졌음
+    say('구글에 올렸어요.' + (r.skipped ? ` 영상·GIF·소리 ${r.skipped}개는 올리지 않았어요.` : ''));
+    await draw(); await cloud();
+  } catch (e) { console.error(e); say('올리지 못했어요. ' + e.message, true); }
+  finally { busy = false; show(); }
+}
+async function cloud(){
+  const box = $('#cloud'); box.replaceChildren();
+  if (!G.ready()) { $('#login').hidden = true; csay('아직 구글을 연결하지 않았어요.'); return; }
+  $('#login').hidden = !!G.getPw(); $('#logout').hidden = !G.getPw();
+  if (!G.getPw()) { csay(''); return; }
+  csay('불러오는 중…');
+  let decks; try { decks = await G.listCloud(); } catch (e) { if (e.code === 'auth') { G.forgetPw(); $('#login').hidden = false; $('#logout').hidden = true; } csay(e.message, true); return; }
+  csay(decks.length ? '' : '아직 없어요. 위 자료에서 「구글에 올리기」를 누르세요.');
+  for (const d of decks) {
+    const el = document.createElement('div'); el.className = 'deck';
+    el.innerHTML = '<div><b></b><p class="dim"></p></div><span><button class="del">삭제</button><button class="main open">이 컴퓨터로 불러오기</button></span>';
+    el.querySelector('b').textContent = d.name;
+    el.querySelector('p').textContent = `${d.count}장 · 대본 ${d.notes}장` + (d.skipped ? ` · 영상·GIF 등 ${d.skipped}개 빠짐` : '') + ' · ' + new Date(d.savedAt).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }) + ' 저장';
+    el.querySelector('.open').onclick = async () => {
+      if (busy) return;
+      const key = 'prompter.shared.' + d.id, st = JSON.parse(localStorage.getItem(key) || '{}'), here = (await listDecks()).some(x => x.id === d.id);
+      if (here && !confirm(`이 컴퓨터에 「${d.name}」이 이미 있어요. 구글에 있는 것으로 바꿀까요?` + (st.edits && Object.keys(st.edits).length ? '\n아직 올리지 않은 대본 수정은 사라져요.' : ''))) return;
+      busy = true; show();
+      try {
+        const old = here && await loadDeck(d.id), deck = await G.download(d.id, (a, b) => say(`구글에서 받는 중… ${mb(a)} / ${mb(b)}`));
+        if (old) deck.slides.forEach((s, i) => { if (s.media.length < old.slides[i].media.length) s.media = old.slides[i].media; });    // 구글에 안 올린 영상은 이 컴퓨터 것을 그대로 쓴다
+        await saveDeck(deck); if (st.edits) { delete st.edits; localStorage.setItem(key, JSON.stringify(st)); }
+        say('불러왔어요. 「열기」를 누르세요.'); await draw();
+      } catch (e) { console.error(e); say('불러오지 못했어요. ' + e.message, true); }
+      busy = false; show();
+    };
+    el.querySelector('.del').onclick = async () => {
+      if (!confirm(`구글에 저장된 「${d.name}」을 지울까요?\n구글 드라이브 휴지통으로 옮겨서 30일 안에는 되살릴 수 있어요.`)) return;
+      try { await G.removeCloud(d.id); await cloud(); } catch (e) { csay(e.message, true); }
+    };
+    box.append(el);
+  }
+}
+$('#login').onsubmit = e => { e.preventDefault(); G.setPw($('#pw').value, $('#keep').checked); $('#pw').value = ''; cloud(); };
+$('#logout').onclick = () => { G.forgetPw(); cloud(); };
+show();
+cloud();
+draw().catch(e => say('저장소를 열지 못했어요. 시크릿 창이면 일반 창으로 열어 주세요. ' + e.message, true));
+</script>
+</body>
+</html>

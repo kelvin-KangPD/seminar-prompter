@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>세미나 프롬프터</title>
+<style>
+:root{
+  --fs:7.5;            /* 대본 글자 크기 (vh) */
+  --bg:#000; --fg:#fff;
+  --next:#8a8a8a;      /* 다음 문장 */
+  --later:#4d4d4d;     /* 그 뒤 문장 */
+  --past:#2e2e2e;      /* 지나간 문장 */
+  --accent:#ffd400;    /* 장표 넘김 신호 */
+  --cue:#38bdf8;       /* 연출 지시 */
+  --line:#222;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);overflow:hidden;
+  font-family:Pretendard,"Pretendard Variable","Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif;
+  -webkit-font-smoothing:antialiased;cursor:default;user-select:none}
+body.hide-cursor{cursor:none}
+body.mirror #app{transform:scaleX(-1)}
+
+/* ===== 발표자 화면 ===== */
+#app{display:flex;flex-direction:column;height:100vh}
+#app.thumbs-bottom{flex-direction:column-reverse}
+#app.thumbs-bottom #bar{border-bottom:0;border-top:.3vh solid var(--line)}
+#bar{flex:0 0 23vh;height:23vh;min-height:0;display:flex;gap:1.6vw;padding:1.6vh 2.4vw;border-bottom:.3vh solid var(--line);align-items:stretch}
+.thumb{position:relative;height:100%;width:34.6vh;background:#111;border-radius:.8vh;overflow:hidden;flex:0 0 auto;transition:outline-color .2s}
+.thumb img{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:contain;display:block}
+.thumb .lbl{position:absolute;left:0;top:0;padding:.4vh .9vh;font-size:2.1vh;font-weight:800;background:rgba(0,0,0,.75);border-bottom-right-radius:.8vh;letter-spacing:.02em}
+#thumbNow{outline:.45vh solid #fff}
+#thumbNext{opacity:.7}
+#thumbNext.armed{opacity:1;outline:.6vh solid var(--accent)}
+.thumb .none{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;font-size:2.4vh;color:#666}
+#keys{flex:1 1 0;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,max-content));grid-auto-rows:min-content;align-content:center;justify-content:center;column-gap:3vw;row-gap:.9vh;font-size:2.2vh;color:#8a93a6;white-space:nowrap;overflow:hidden}
+#keys div{overflow:hidden;text-overflow:ellipsis}
+#keys kbd{display:inline-block;min-width:3vh;padding:0 .7vh;margin-right:.3vh;border:1px solid #444;border-bottom-width:.35vh;border-radius:.5vh;background:#1a1d24;color:#e6e9ef;font-family:inherit;font-weight:800;font-size:1.9vh;text-align:center;line-height:2.9vh}
+#keys b{color:#cfd5e1;font-weight:700;margin-left:.5vh}
+@media (max-aspect-ratio:4/3){#keys{display:none}}
+#info{flex:0 0 auto;display:flex;flex-direction:column;justify-content:center;align-items:flex-end;gap:.35vh;min-width:0}
+#num{font-size:9.5vh;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+#num small{font-size:4.2vh;color:#777;font-weight:700}
+#num.flash{animation:flash .6s ease}
+@keyframes flash{0%{color:var(--accent)}100%{color:#fff}}
+#timer{font-size:5vh;font-weight:800;font-variant-numeric:tabular-nums;color:#ddd}
+#timer.paused{color:#666}
+#tools{position:fixed;left:1.4vh;bottom:1.4vh;z-index:50;display:flex;gap:1vh;align-items:flex-end}
+#tools button.nav{font-size:6vh;line-height:1;padding:2.4vh 4.6vh;border-radius:1.6vh;color:#fff;background:rgba(40,46,60,.9)}   /* 탭 터치용 큰 이전·다음 */
+#tools button.nav:active{background:var(--accent);color:#000}
+#tools button{font:inherit;font-size:2.4vh;font-weight:800;color:#cfd5e1;background:rgba(30,34,44,.85);border:1px solid #3a3f4c;border-radius:1vh;padding:1.2vh 2vh;cursor:pointer}
+body.op #tools,body.is-fs #fsBtn{display:none}
+#clock{font-size:2.6vh;color:#666;font-variant-numeric:tabular-nums}
+#link{font-size:2.1vh;font-weight:800;color:#555;display:none}
+#link.has{display:block}
+#link.on{color:#4ade80}
+#prog{width:100%;max-width:30vw;height:.7vh;background:#222;border-radius:1vh;overflow:hidden}
+#prog i{display:block;height:100%;background:#666;width:0;transition:width .3s}
+
+#stage{flex:1 1 0;min-height:0;position:relative;overflow:hidden}
+#track{position:absolute;left:var(--side,14vw);right:var(--side,14vw);top:0;transition:transform .38s cubic-bezier(.2,.7,.2,1);will-change:transform}
+.cues{display:flex;flex-wrap:wrap;gap:1vh;margin-bottom:2.4vh}
+.cue{font-size:3.2vh;font-weight:800;color:#001018;background:var(--cue);padding:.5vh 1.4vh;border-radius:.8vh}
+#viewport{position:absolute;top:0;right:0;bottom:0;left:0;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 14%,#000 86%,transparent 100%);
+          mask-image:linear-gradient(to bottom,transparent 0,#000 14%,#000 86%,transparent 100%)}
+#stage.slide-mode #viewport{-webkit-mask-image:none;mask-image:none}
+/* 가사 화면 느낌: 색 배경 위에 지나간 문장=흐린 색, 지금 문장=흰색, 앞으로 읽을 문장=밝은 색(미리 읽힘) */
+#stage{background:var(--panel);transition:background .4s}
+/* 색 체계: 무대 조명 아래서 눈부심 없는 어두운 바탕 + 지금 문장만 흰색, 강조는 노랑 */
+body[data-theme="ink"]  {--panel:#12161f;--past:rgba(150,162,186,.34);--future:#aeb9cf;--em:#ffd34d}
+body[data-theme="navy"] {--panel:#0e1a3d;--past:rgba(140,165,240,.34);--future:#b3c4f5;--em:#ffd34d}
+body[data-theme="black"]{--panel:#000;   --past:rgba(255,255,255,.26);--future:rgba(255,255,255,.66);--em:#ffd34d}
+.beat{font-size:calc(var(--fs) * 1vh);font-weight:700;line-height:1.36;word-break:keep-all;overflow-wrap:anywhere;
+  color:var(--future);margin:0 0 .6em;transition:color .35s,opacity .35s}
+.beat .ln{display:block;white-space:nowrap}
+.beat em{font-style:normal;color:var(--em);opacity:.8}
+.beat.cur em{opacity:1}
+.beat.past em{color:inherit}
+.beat.gap{margin-top:1.1em}
+.beat.past{color:var(--past)}
+.beat.cur{color:#fff}
+.beat.far{opacity:.55}
+.empty{font-size:6vh;font-weight:800;color:#888;line-height:1.4}
+.empty small{display:block;font-size:3.4vh;color:#555;margin-top:2vh;font-weight:600}
+/* 장표 모드: 한 장표 대본 전체를 화면에 맞춰 보여줌 */
+#stage.slide-mode .beat{color:#e8e8e8;border-left-color:transparent}
+#stage.slide-mode .beat.cur{color:#fff;border-left-color:var(--accent)}
+#endcue{position:absolute;left:0;right:0;bottom:0;padding:1.4vh 5vw;background:var(--accent);color:#000;font-size:4.4vh;font-weight:900;
+  display:flex;align-items:center;gap:2vw;transform:translateY(105%);transition:transform .25s}
+#endcue.on{transform:none}
+#endcue span{font-weight:700;font-size:3.2vh;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+#black{position:fixed;top:0;right:0;bottom:0;left:0;background:#000;z-index:50;display:none;align-items:flex-end;justify-content:flex-end;padding:2vh;color:#222;font-size:2vh}
+body.is-black #black{display:flex}
+#toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);background:rgba(30,30,30,.92);color:#fff;font-size:4vh;font-weight:800;
+  padding:2vh 4vh;border-radius:1.5vh;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+#screenTag{position:fixed;right:1vh;bottom:1vh;font-size:1.6vh;color:#333;z-index:5}
+
+/* ===== 도움말 ===== */
+#help{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.93);z-index:70;display:none;overflow:auto;padding:5vh 6vw;font-size:2.4vh;line-height:1.6}
+#help.on{display:block}
+#help h2{font-size:4vh;margin:0 0 2vh}
+#help table{border-collapse:collapse}
+#help td{padding:.5vh 2vw .5vh 0;vertical-align:top}
+#help kbd{display:inline-block;min-width:3.2vh;padding:.1vh .8vh;border:1px solid #555;border-bottom-width:3px;border-radius:.6vh;background:#1a1a1a;font-family:inherit;font-weight:700;text-align:center;margin-right:.4vh}
+#help .muted{color:#888}
+
+/* ===== 조작자 화면 (?mode=operator) ===== */
+body.op{overflow:auto;user-select:auto}
+body.op #app{display:none}
+/* ===== 슬라이드 보기 (?mode=slides) — 지금 장표 그림만. 클릭=다음 장표, 우클릭=이전 장표 ===== */
+/* ===== 리모컨 (?mode=remote) — 왼쪽 절반 = 이전, 오른쪽 절반 = 다음 ===== */
+#rmt{display:none}
+body.rmt{background:#000;overflow:hidden;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+body.rmt #app,body.rmt #tools,body.rmt #screenTag,body.rmt #help{display:none!important}
+body.rmt #rmt{display:grid;grid-template-columns:1fr 1fr;position:fixed;top:0;right:0;bottom:0;left:0}
+#rmt button{font:inherit;border:0;color:#fff;font-weight:900;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vh;cursor:pointer}
+#rmtPrev{background:#1b1f29;font-size:9vmin}
+#rmtNext{background:#243a6b;font-size:9vmin;border-left:2px solid #000!important}
+#rmt button:active{filter:brightness(1.6)}
+#rmt small{font-size:3vmin;font-weight:700;opacity:.7}
+#rmtInfo{position:fixed;left:0;right:0;top:0;text-align:center;padding:1.6vh;font-size:3.4vmin;font-weight:800;color:#cfd5e1;pointer-events:none;z-index:2}
+#rmtLine{position:fixed;left:4vw;right:4vw;bottom:2vh;text-align:center;font-size:2.8vmin;color:#9aa3b5;pointer-events:none;z-index:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#slv{display:none}
+body.slv{background:#000;cursor:none}
+body.slv #app,body.slv #tools,body.slv #screenTag,body.slv #toast,body.slv #help{display:none!important}
+body.slv #slv{display:block;position:fixed;top:0;right:0;bottom:0;left:0;background:#000}
+#slvBox{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(100vw,calc(100vh * var(--ar,1.7778)));height:min(100vh,calc(100vw / var(--ar,1.7778)))}
+#slvBox img{position:absolute;top:0;left:0;width:100%;height:100%}
+#slvBox video{position:absolute}
+body.slv.is-black #slvBox{visibility:hidden}
+#slvHint{position:absolute;left:50%;bottom:5vh;transform:translateX(-50%);background:rgba(0,0,0,.85);color:#fff;font-size:2.6vh;font-weight:700;padding:1.6vh 3vh;border-radius:1.2vh;white-space:nowrap}
+#op{display:none}
+body.op #op{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) auto;grid-template-rows:auto 1fr;gap:16px;height:100vh;padding:16px;font-size:15px}
+#opTop{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#opTop button{font:inherit;font-weight:700;background:#1d1d1d;color:#fff;border:1px solid #3a3a3a;border-radius:8px;padding:10px 14px;cursor:pointer}
+#opTop button:hover{background:#2a2a2a}
+#opTop button.big{background:var(--accent);color:#000;border-color:var(--accent);font-size:18px;padding:12px 22px}
+#opTop button.on{background:#7f1d1d;border-color:#b91c1c}
+#opTop .sp{flex:1}
+#opTop .stat{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;margin-left:8px}
+#opLeft{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto}
+#opView{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;align-items:center;background:#111;border-radius:8px;padding:12px 16px}
+#opView span{color:#aaa;white-space:nowrap}
+#opView div{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#opView button,#opQr button{font:inherit;font-weight:700;background:#1d1d1d;color:#fff;border:1px solid #3a3a3a;border-radius:8px;padding:7px 13px;cursor:pointer}
+#opView button:hover,#opQr button:hover{background:#2a2a2a}
+#opView button.on{background:var(--accent);border-color:var(--accent);color:#000}
+#opView b{min-width:44px;text-align:center;font-size:19px;font-variant-numeric:tabular-nums}
+#opQr{width:148px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+#opQr .q{cursor:zoom-in;text-align:center;font-size:14px;font-weight:700}
+#opQr .q svg{display:block;width:100%;border-radius:8px;margin-bottom:3px}
+#opQr .q small{display:block;font-weight:600;color:#888}
+#opQr .q.on small{color:#4ade80}
+#opQr>button{font-size:12px;padding:6px 8px}
+#opQr p{margin:0;font-size:12px;line-height:1.5;color:#aaa;word-break:keep-all}
+#opQr p.err{color:#ff9d9d}
+body.guest #opQr,body.guest .hostonly{display:none!important}
+#bigQr{position:fixed;top:0;right:0;bottom:0;left:0;z-index:80;background:rgba(0,0,0,.92);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-size:26px;font-weight:800}
+#bigQr.on{display:flex}
+#bigQr svg{width:min(62vh,80vw)}
+#bigQr button{font:inherit;font-size:16px;padding:10px 18px;border-radius:8px;border:1px solid #555;background:#1d1d1d;color:#fff;cursor:pointer}
+#net{position:fixed;left:0;right:0;top:0;z-index:90;background:#7f1d1d;color:#fff;text-align:center;font-size:18px;font-weight:700;line-height:1.4;padding:10px 16px;display:none}
+#net.on{display:block}
+#opLeft .row{display:flex;gap:12px}
+#opLeft figure{margin:0;flex:1;min-width:0}
+#opLeft figure img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#111;border-radius:8px;display:block}
+#opLeft figcaption{font-size:13px;color:#999;margin:4px 0 0}
+#opNowFig img{outline:3px solid #fff}
+#opCur{background:#111;border-radius:8px;padding:14px 16px;font-size:24px;font-weight:700;line-height:1.45;word-break:keep-all;min-height:80px}
+#opCur .nx{display:block;color:#777;font-size:18px;margin-top:8px}
+#opList{overflow:auto;min-height:0;background:#0b0b0b;border-radius:8px;padding:8px}
+.opSlide{border-bottom:1px solid #1e1e1e;padding:8px 6px}
+.opSlide h4{margin:0 0 6px;font-size:14px;color:#bbb;display:flex;gap:8px;align-items:center;cursor:pointer}
+.opSlide h4 b{background:#262626;border-radius:4px;padding:1px 7px;color:#fff}
+.opSlide.now h4 b{background:var(--accent);color:#000}
+.opBeat{padding:4px 8px;border-radius:5px;cursor:pointer;color:#9a9a9a;line-height:1.45;word-break:keep-all}
+.opBeat:hover{background:#1a1a1a;color:#ddd}
+.opBeat.cur{background:#3a3000;color:#fff}
+.opEdit{margin-left:auto;font-size:12px;color:#888;border:1px solid #333;border-radius:4px;padding:1px 7px;cursor:pointer}
+.opEdit:hover{color:#fff;border-color:#888}
+.opEditor textarea{width:100%;box-sizing:border-box;background:#111;color:#eee;border:1px solid #444;border-radius:6px;padding:8px;font:15px/1.5 inherit;resize:vertical}
+.opEdBtns{display:flex;gap:6px;margin-top:6px}
+.opEdBtns button{padding:5px 10px}
+.opCue{font-size:12px;color:var(--cue);padding:0 8px}
+</style>
+</head>
+<body>
+
+<!-- 발표자 화면 -->
+<div id="app">
+  <div id="bar">
+    <div class="thumb" id="thumbNow"><img alt=""><div class="lbl">지금</div></div>
+    <div class="thumb" id="thumbNext"><img alt=""><div class="lbl">다음</div></div>
+    <div id="keys">
+      <div><kbd>→</kbd><kbd>Space</kbd><b>다음 문장</b></div>
+      <div><kbd>←</kbd><b>이전 문장</b></div>
+      <div><kbd>↓</kbd><kbd>↑</kbd><b>다음 · 이전 장표</b></div>
+      <div><kbd>B</kbd><b>블랙 화면</b></div>
+      <div><kbd>S</kbd><kbd>R</kbd><b>타이머 시작 · 리셋</b></div>
+      <div><kbd>+</kbd><kbd>−</kbd><b>글자 크기</b></div>
+      <div><kbd>V</kbd><b>문장 ↔ 장표 전체</b></div>
+      <div><kbd>H</kbd><b>도움말 전체</b></div>
+    </div>
+    <div id="info">
+      <div id="num">01<small> / 23</small></div>
+      <div id="timer" class="paused">00:00</div>
+      <div id="prog"><i></i></div>
+      <div id="clock"></div>
+      <div id="link"></div>
+    </div>
+  </div>
+  <div id="stage">
+    <div id="viewport"><div id="track"></div></div>
+    <div id="endcue">▶ 장표 넘김 <span></span></div>
+  </div>
+</div>
+<div id="tools"><button class="nav" data-act="prevBeat">◀</button><button class="nav" data-act="nextBeat">▶</button><button data-act="fontDown">가−</button><button data-act="fontUp">가＋</button><button data-act="linesDown">줄−</button><button data-act="linesUp">줄＋</button><button id="fsBtn" data-act="fullscreen">⛶ 전체화면</button></div>
+
+<!-- 조작자 화면 -->
+<div id="op">
+  <div id="opTop">
+    <button class="big" data-act="prevBeat">◀ 이전 문장</button>
+    <button class="big" data-act="nextBeat">다음 문장 ▶</button>
+    <button data-act="prevSlide">⏮ 이전 장표</button>
+    <button data-act="nextSlide">다음 장표 ⏭</button>
+    <button data-act="black" id="opBlack">화면 끄기(B)</button>
+    <button data-act="timer" id="opTimer">타이머 시작(S)</button>
+    <button data-act="timerReset">타이머 0으로</button>
+    <button class="hostonly" data-act="home">📂 자료 바꾸기</button>
+    <button class="hostonly" data-act="openSlides">🖥 발표 화면 열기</button>
+    <button class="hostonly" data-act="openPrompter">📜 프롬프터 열기</button>
+    <button data-act="restart">처음부터</button>
+    <button data-act="help">단축키(H)</button>
+    <button data-act="video" id="opVideo">영상 재생/멈춤(P)</button>
+    <button data-act="clicker" id="opClicker"></button>
+    <span class="sp"></span>
+    <span class="stat" id="opLink" style="font-size:15px;color:#666"></span>
+    <span class="stat" id="opNum"></span><span class="stat" id="opTime"></span>
+  </div>
+  <div id="opLeft">
+    <div class="row">
+      <figure id="opNowFig"><img alt=""><figcaption>지금 장표</figcaption></figure>
+      <figure id="opNextFig"><img alt=""><figcaption>다음 장표</figcaption></figure>
+    </div>
+    <div id="opCur"></div>
+    <div id="opView">
+      <span>한 번에 볼 줄 수</span><div id="opLines"></div>
+      <span>글자 크기</span><div><button data-act="fontDown">− 작게</button><b id="opFs"></b><button data-act="fontUp">＋ 크게</button><button data-act="mirrorTab" id="opMirror">프롬프터 좌우 반전</button></div>
+    </div>
+  </div>
+  <div id="opList"></div>
+  <div id="opQr"></div>
+</div>
+
+<div id="black">화면 꺼짐 — B 키로 켜기</div>
+<div id="slv"><div id="slvBox"><img alt=""></div><div id="slvHint">이 창을 빔 화면으로 옮긴 뒤 클릭하세요 (전체 화면)</div></div>
+<div id="rmt"><button id="rmtPrev" data-act="prevBeat">◀<small>이전</small></button><button id="rmtNext" data-act="nextBeat">▶<small>다음</small></button><div id="rmtInfo"></div><div id="rmtLine"></div></div>
+<div id="toast"></div>
+<div id="net"></div>
+<div id="bigQr"></div>
+<div id="screenTag"></div>
+
+<div id="help">
+  <h2>프롬프터 단축키</h2>
+  <table>
+    <tr><td><kbd>→</kbd><kbd>Space</kbd><kbd>PgDn</kbd><kbd>Enter</kbd></td><td>다음 문장 (장표 끝이면 다음 장표로)</td></tr>
+    <tr><td><kbd>←</kbd><kbd>PgUp</kbd><kbd>Backspace</kbd></td><td>이전 문장</td></tr>
+    <tr><td><kbd>↓</kbd> / <kbd>↑</kbd></td><td>다음 / 이전 장표로 바로 이동</td></tr>
+    <tr><td>숫자 + <kbd>Enter</kbd></td><td>그 번호 장표로 이동 (예: 1 2 Enter → 12번)</td></tr>
+    <tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>처음 / 마지막 장표</td></tr>
+    <tr><td><kbd>+</kbd> / <kbd>-</kbd></td><td>이 창의 글자 크게 / 작게 <span class="muted">(창마다 따로 저장)</span></td></tr>
+    <tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td>한 번에 볼 줄 수 줄이기 / 늘리기 <span class="muted">(모든 화면 같이)</span></td></tr>
+    <tr><td><kbd>V</kbd></td><td>문장 모드 ↔ 장표 모드 (장표 대본 전체를 한 화면에)</td></tr>
+    <tr><td><kbd>T</kbd></td><td>썸네일 위 ↔ 아래 <span class="muted">(창마다)</span></td></tr>
+    <tr><td><kbd>P</kbd></td><td>발표 화면의 영상 재생 / 멈춤</td></tr>
+    <tr><td><kbd>C</kbd></td><td>대본 배경색 바꾸기: 먹색 → 남색 → 검정 <span class="muted">(창마다)</span></td></tr>
+    <tr><td><kbd>M</kbd></td><td>좌우 반전 (반사 유리 프롬프터용, 창마다)</td></tr>
+    <tr><td><kbd>B</kbd> 또는 <kbd>.</kbd></td><td>모든 화면 검게 / 다시 켜기</td></tr>
+    <tr><td><kbd>S</kbd> / <kbd>R</kbd></td><td>타이머 시작·일시정지 / 0으로</td></tr>
+    <tr><td><kbd>F</kbd></td><td>전체 화면</td></tr>
+    <tr><td><kbd>O</kbd></td><td>발표자 화면 창 하나 더 열기 (모니터로 끌어다 놓고 F)</td></tr>
+    <tr><td><kbd>H</kbd> 또는 <kbd>?</kbd></td><td>이 도움말 열기/닫기</td></tr>
+  </table>
+  <p class="muted">같은 PC에서 연 창과 QR로 연결한 기기는 모두 같이 움직입니다. 어느 창에서 키를 눌러도 됩니다.<br>
+  조작자 화면의 전체 대본 목록에서 문장을 눌러 바로 이동할 수 있습니다.<br>
+  발표 화면에서 리모컨을 누르면 장표가 넘어갑니다. 조작자 화면의 「발표 화면 리모컨」 버튼으로 문장 단위로 바꿀 수 있습니다.<br>
+  대본 고치기: 조작자 화면의 <b>✎ 대본 수정</b><br>
+  노트 표기: 줄바꿈 = 문장 나눔 · <b>//</b> = 여기서 줄바꿈 · <b>*단어*</b> = 노란 강조 · <b>[연출 지시]</b> = 파란 표시(읽지 않음)</p>
+  <p class="muted" id="built"></p>
+</div>
+
+<script>
+window.startPrompter = () => {
+'use strict';
+
+/* ---------- 1. 대본 다듬기 ---------- */
+// 규칙: 줄바꿈 = 문장 단위. [대괄호]·(💡…)는 연출 지시로 따로 표시. 큰따옴표는 지움.
+// 긴 문장(LONG자 넘게)은 가운데 가까운 쉼표에서 한 번 더 나눔. 아주 짧은 문장은 다음 문장과 합침.
+const LONG = 32, SHORT = 9;
+function splitLong(s){
+  if (s.length <= LONG) return [s];
+  // 「-고, -며, -서, -면서도, -지만,」처럼 말이 이어지는 쉼표를 우선 (「근태, 연차,」 같은 나열은 피함)
+  const mid = s.length / 2; let best = -1, bestScore = Infinity;
+  const re = /,\s|，/g; let m;
+  while ((m = re.exec(s))) {
+    const p = m.index + m[0].length;
+    const joint = /(고|며|서|면|도|니|데|지만|는데|듯|여|해|라)$/.test(s.slice(0, m.index));
+    if (!joint) continue;            // 나열 쉼표(「근태, 연차,」)에서는 문장을 나누지 않음 — 줄바꿈이 대신 처리
+    const score = Math.abs(p - mid);
+    if (score < bestScore) { bestScore = score; best = p; }
+  }
+  if (best < 0 || best < s.length * 0.25 || best > s.length * 0.8) {
+    // 이어지는 쉼표가 없으면: 아무 쉼표 → 그래도 없으면 가운데 가까운 띄어쓰기에서 강제로 나눔 (뭉텅이 방지)
+    best = -1; bestScore = Infinity;
+    for (const r of [/,\s|，/g, /\s/g]) {
+      while ((m = r.exec(s))) {
+        const p = m.index + m[0].length, score = Math.abs(p - mid);
+        if (p > s.length * 0.25 && p < s.length * 0.75 && score < bestScore) { bestScore = score; best = p; }
+      }
+      if (best >= 0) break;
+    }
+    if (best < 0) return [s];
+  }
+  return [...splitLong(s.slice(0, best).trim()), ...splitLong(s.slice(best).trim())];
+}
+function parseNotes(raw){
+  const text = String(raw || '').replace(/\r\n?/g, '\n').replace(/[\v\u000b]/g, '\n');
+  const cues = [], beats = [];
+  let gap = false;
+  for (let line of text.split('\n')) {
+    line = line.trim();
+    if (!line) { gap = beats.length > 0; continue; }
+    line = line.replace(/\[([^\]]*)\]/g, (_, c) => { if (c.trim()) cues.push(c.trim()); return ' '; });
+    line = line.replace(/\(\s*(💡[^)]*)\)/gu, (_, c) => { cues.push(c.trim()); return ' '; });
+    line = line.replace(/\s*\/\/\s*/g, '  ');          // 「//」 = 여기서 줄바꿈 (대본 쓸 때 직접 지정)
+    line = line.replace(/["“”]/g, '').replace(/\s+/g, ' ').trim();
+    if (!line.replace(//g, '').trim()) continue;
+    if (!line) continue;
+    let sents = line.split(/(?<=[.?!。])\s+/).map(s => s.trim()).filter(Boolean);
+    const merged = [];
+    for (const s of sents) {
+      if (merged.length && merged[merged.length - 1].length <= SHORT) merged[merged.length - 1] += ' ' + s;
+      else merged.push(s);
+    }
+    merged.flatMap(splitLong).forEach((s, k) => { beats.push({ t: s, gap: gap && k === 0 }); });
+    gap = false;
+  }
+  // 두 문장씩 묶어 한 번에 넘김 (빈 줄로 나눈 단락은 넘어서 묶지 않음)
+  const paired = [];
+  for (const b of beats) {
+    const last = paired[paired.length - 1];
+    if (last && !last.full && !b.gap) { last.t += ' ' + b.t; last.full = true; }
+    else paired.push({ t: b.t, gap: b.gap, full: false });
+  }
+  return { cues, beats: paired.map(b => ({ t: b.t, gap: b.gap })) };
+}
+const RAW = Array.isArray(window.PROMPTER_DATA) ? window.PROMPTER_DATA : [];
+const SLIDES = RAW.map(r => {
+  const p = parseNotes(r.notes);
+  const texts = (Array.isArray(r.texts) ? r.texts : [r.texts]).filter(Boolean).map(t => String(t).replace(/[\r\v\n]+/g, ' ').trim());
+  return { n: r.n, img: r.img, texts, cues: p.cues, beats: p.beats, media: r.media || [], playable: (r.media || []).some(m => m.kind !== "gif") };
+});
+const N = SLIDES.length;
+// 조작자 화면에서 고친 대본 (S.edits = { 장표번호(0부터): 노트 원문 }) — 모든 화면에 같이 반영
+const ORIG_NOTES = RAW.map(r => String(r.notes || ''));
+let EDSIG = '';
+function applyEdits(){
+  const ed = (S && S.edits) || {};
+  const sig = JSON.stringify([ed, S.lines | 0, S.lines ? S.ch : 0]);
+  if (sig === EDSIG) return;
+  EDSIG = sig;
+  SLIDES.forEach((sl, i) => {
+    const p = parseNotes(Object.prototype.hasOwnProperty.call(ed, i) ? ed[i] : ORIG_NOTES[i]);
+    sl.cues = p.cues; sl.beats = S.lines ? chunk(p.beats, S.lines, S.ch || 14) : p.beats;
+  });
+  if (S.b >= beatsOf(S.i)) S.b = Math.max(0, beatsOf(S.i) - 1);
+  const tr = document.getElementById('track'); if (tr) tr.dataset.key = '';
+  const ol = document.getElementById('opList'); if (ol && !ol.querySelector('textarea')) ol.dataset.built = '';
+}
+const notesOf = i => (S.edits && Object.prototype.hasOwnProperty.call(S.edits, i)) ? S.edits[i] : ORIG_NOTES[i];
+const plain = t => String(t).replace(/\s*\s*/g, ' ').replace(/\*/g, '');
+
+/* ---------- 1-2. 말하기 편한 줄바꿈 ----------
+   어절(띄어쓰기 단위)로만 끊고, 끊는 자리마다 점수를 매겨 가장 편한 조합을 고른다.
+   · 좋은 자리: 쉼표 뒤 > 「-고/-며/-지만/-는데/-서」처럼 말이 이어지는 끝 > 「은/는/이/가/을/를/에서」 같은 조사 뒤
+   · 나쁜 자리: 꾸미는 말과 꾸밈 받는 말 사이(「확인하는 | 업무」「본질적인 | 업무」「회사의 | 규정」), 숫자와 단위 사이
+   · 줄 길이는 고르게, 마지막 줄이 한두 글자만 남지 않게 */
+const FONT_FAMILY = getComputedStyle(document.body).fontFamily;
+const MAX_CH = 17;                       // 한 줄 최대 폭 (글자 크기 × 17 ≈ 한글 18~20자, 시선 이동 줄이기)
+const mctx = document.createElement('canvas').getContext('2d');
+const wordW = w => mctx.measureText(w.replace(/\*/g, '')).width;
+function breakCost(w, nx){
+  const b = w.replace(/[*'"’”)\]」』]+$/, '');
+  if (/[.?!…]$/.test(b)) return -40;
+  if (/[,，;:]$/.test(b)) return -32;
+  // 앞말에 붙어야 하는 말 앞에서는 끊지 않기: 「허물어야 | 할」「대시보드를 | 통해」「할 | 수」「하는 | 것」
+  if (nx && /^(할|될|한|수|것|거|등|때|중|데|뿐|만큼|대로|채|줄|바|통해|통한|위해|위한|대해|대한|관해|관한|따라|따른|비해|인해|인한|향해|있는|없는|있습니다|없습니다|합니다|됩니다|입니다|같은|같이)[.,!?]?$/.test(nx.replace(/[*'"’”]/g, ''))) return 30;
+  if (b.replace(/[*'"‘“(]/g, '').length === 1) return 20;      // 「단 | 한 번」「그 | 엄청난」처럼 한 글자 뒤
+  if (/^(이번|지난|다음|올해|매|각|약|총|첫|전|새|모든|여러|어느|아무|이런|그런|저런|이러한|그러한|어떤|무슨|온갖)$/.test(b.replace(/[*'"‘“(]/g, ''))) return 25;  // 「이번 | 주」
+  if (/\d$/.test(b) && nx &&/^[\d.]*\s*(%|년|월|일|시간|시|분|초|명|개|건|배|원|만|억|천|일차|차|주|회|번|위|장|살|세)/.test(nx)) return 40;
+  if (/(의|적인|적|하는|되는|있는|없는|않는|이는|같은|많은|좋은|높은|작은|새로운|다양한|위한|통한|대한|관한|인한|따른|하던|되던|했던|하게|할|될|한|된|던)$/.test(b)) return 22;
+  if (/(하고|되고|이고|으며|하며|이며|되며|면서도?|지만|는데|니까|어서|아서|해서|되어|하여|도록|려고|듯이|으면|다면|라면|하면|되면|거나|든지|기에|므로)$/.test(b)) return -18;
+  if (/(고|며)$/.test(b)) return -10;
+  if (/(에서도|에서는|에게|에서|으로는|으로|까지|부터|처럼|보다|에는|은|는|이|가|을|를|에|로|와|과|도|만)$/.test(b)) return -7;
+  if (nx && /^['‘「(]/.test(nx)) return -4;
+  if (/[가-힣]$/.test(b)) return 12;     // 조사 없이 끝난 말(「통합 | 대시보드」「근무 | 시간」)은 뒷말과 붙어 있기 쉬움
+  return 0;
+}
+function breakSegment(ws, maxW, meas, gapW){
+  const n = ws.length; if (n <= 1) return [ws];
+  const sp = gapW || mctx.measureText(' ').width, wl = ws.map(meas || wordW);
+  const total = wl.reduce((a, b) => a + b, 0) + sp * (n - 1);
+  if (total <= maxW * 0.8) return [ws];                 // 한 줄에 여유 있게 들어가면 그대로
+  const target = total / Math.max(1, Math.ceil(total / maxW));
+  // 따옴표·괄호 안('사용자 중심의 가치')에서는 끊지 않기: 각 어절 뒤가 따옴표 안인지 미리 계산
+  const inQuote = []; let q = 0;
+  ws.forEach((w, i) => {
+    for (const ch of w) {
+      if (ch === "'") q = q ? 0 : 1;
+      else if ('‘「『(“'.includes(ch)) q = 1;
+      else if ('’」』)”'.includes(ch)) q = 0;
+    }
+    inQuote[i] = q;
+  });
+  const best =Array(n + 1).fill(Infinity), prev = Array(n + 1).fill(-1); best[0] = 0;
+  for (let j = 1; j <= n; j++) {
+    let w = -sp;
+    for (let i = j - 1; i >= 0; i--) {
+      w += wl[i] + sp;
+      if (w > maxW && i < j - 1) break;
+      const last = j === n, r = (w - target) / target;
+      let c = last ? (w < target * 0.45 ? Math.pow((target * 0.45 - w) / target, 2) * 400 : (w > target ? r * r * 100 : 0))
+                   : r * r * 100 + breakCost(ws[j - 1], ws[j]) + (inQuote[j - 1] ? 35 : 0);
+      c += 12;                                             // 줄 수가 쓸데없이 늘지 않게
+      if (best[i] + c < best[j]) { best[j] = best[i] + c; prev[j] = i; }
+    }
+  }
+  const lines = []; for (let j = n; j > 0; j = prev[j]) lines.unshift(ws.slice(prev[j], j));
+  return lines;
+}
+function breakLines(text, fontPx, maxW){
+  mctx.font = '700 ' + fontPx + 'px ' + FONT_FAMILY;
+  const segs = [[]];
+  text.split(/\s+/).filter(Boolean).forEach(t => { if (t === '') segs.push([]); else segs[segs.length - 1].push(t); });
+  return segs.filter(s => s.length).flatMap(s => breakSegment(s, Math.min(maxW, fontPx * MAX_CH)));
+}
+/* 「한 번에 볼 줄 수」: 장표 대본을 쭉 이어 붙이고, 한 줄 길이(ch)에 맞춰 줄을 나눈 뒤 정한 줄 수씩 묶는다.
+   모든 화면이 같은 자리에서 넘어가야 하므로 글자 폭은 기기 글꼴이 아니라 정해 둔 값으로 잰다 (한글 = 1) */
+const unitW = w => { let n = 0; for (const c of w) n += /[*\ue000]/.test(c) ? 0 : /[.,'’‘:;!|()·]/.test(c) ? .35 : /[\u1100-\uffff]/.test(c) ? 1 : /[A-Z0-9%@&]/.test(c) ? .7 : .6; return n; };
+function chunk(beats, lines, ch){
+  const segs = [[]];
+  beats.map(b => b.t).join(' ').split(/\s+/).filter(Boolean).forEach(t => { if (t === '\ue000') segs.push([]); else segs[segs.length - 1].push(t); });
+  const ls = segs.filter(s => s.length).flatMap(s => breakSegment(s, ch, unitW, .3)), out = [];
+  let em = false;                                            // 강조(*)가 묶음 사이에 걸치면 이어 준다
+  for (let i = 0; i < ls.length; i += lines) {
+    const g = ls.slice(i, i + lines).map(l => l.slice());
+    if (em) g[0][0] = '*' + g[0][0];
+    if ((g.flat().join('').match(/\*/g) || []).length % 2) { const l = g[g.length - 1]; l[l.length - 1] += '*'; em = true; } else em = false;
+    out.push({ t: g.map(l => l.join(' ')).join(' '), gap: false, ls: g });
+  }
+  return out;
+}
+const textLen = t => t.replace(/[\s*\ue000]/g, '').length;
+// 줄 수·줄 길이를 바꿔도 읽던 자리를 유지한다
+function reflow(ch){
+  let off = 0; SLIDES[S.i].beats.slice(0, S.b).forEach(b => { off += textLen(b.t); });
+  if (S.at && S.at.i === S.i && S.at.b === S.b) off = S.at.off;      // 넘기지 않고 줄 수만 여러 번 바꾸면 처음 자리를 기준으로
+  Object.assign(S, ch); applyEdits();
+  const bs = SLIDES[S.i].beats; let b = 0, at = 0;
+  while (b < bs.length - 1 && at + textLen(bs[b].t) <= off) at += textLen(bs[b++].t);
+  S.b = b; S.at = { i: S.i, b, off }; publish();
+}
+// 실제로 쓰는 글자 크기: 정한 줄 수가 화면 높이에 다 들어가게 필요하면 줄인다
+const fsUse = () => S.lines ? Math.min(fsNow(), $('#stage').clientHeight * 0.8 / (S.lines * 1.36) / innerHeight * 100) : fsNow();
+let myCh = 0;
+function reportCh(){                                         // 프롬프터가 자기 화면에 들어가는 한 줄 길이를 알린다
+  if (SCREEN !== 'tab') return;
+  const w = $('#track').clientWidth * 0.98, ch = Math.min(MAX_CH, Math.max(5, Math.floor(w / (fsUse() * innerHeight / 100))));
+  if (ch === myCh || !(w > 0)) return;
+  myCh = ch; if (ch !== S.ch) setTimeout(() => reflow({ ch }), 0);
+}
+function linesHtml(lines){
+  let on = false;
+  return lines.map(ws => {
+    let h = on ? '<em>' : '';
+    h += ws.map(w => { let o = ''; for (const ch of w) { if (ch === '*') { o += on ? '</em>' : '<em>'; on = !on; } else o += esc(ch); } return o; }).join(' ');
+    if (on) h += '</em>';
+    return '<span class="ln">' + h + '</span>';
+  }).join('');
+}
+
+/* ---------- 2. 상태와 창끼리 맞추기 ---------- */
+const qs = new URLSearchParams(location.search);
+const IS_OP = qs.get('mode') === 'operator';
+const IS_SLV = qs.get('mode') === 'slides';
+const IS_RMT = qs.get('mode') === 'remote';
+const SCREEN = qs.get('screen') || (IS_OP ? 'op' : '1');
+const DECK_ID = window.PROMPTER_DECK;   // window.PROMPTER_LINK: QR로 연결된 기기들과의 통로
+const urlOf = q => location.pathname + '?deck=' + encodeURIComponent(DECK_ID) + '&' + q;
+const KEY_SHARED = 'prompter.shared.' + DECK_ID, KEY_LOCAL = 'prompter.view.' + SCREEN;
+const ME = Math.random().toString(36).slice(2);
+
+function load(k, d){ try { return Object.assign({}, d, JSON.parse(localStorage.getItem(k) || '{}')); } catch(e){ return Object.assign({}, d); } }
+function save(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+
+let S = load(KEY_SHARED, { i: 0, b: 0, black: false, mode: 'beat', lines: 0, ch: 14, tStart: null, tAcc: 0, ts: 0 });
+if (window.PROMPTER_STATE) S = Object.assign(S, window.PROMPTER_STATE);          // 다른 기기로 들어왔으면 조작자의 지금 상태로 시작
+const now = () => Date.now() + (window.PROMPTER_SKEW || 0);                    // 기기마다 다른 시계를 조작자 PC에 맞춤
+let V = load(KEY_LOCAL, { fs: 7.5, thumbs: 'top', mirror: false, theme: 'ink' });
+const THEMES = ['ink', 'navy', 'black'], THEME_KO = { ink: '먹색', navy: '남색', black: '검정' };
+S.i = Math.min(Math.max(0, S.i | 0), Math.max(0, N - 1));
+
+let bc = null; try { bc = new BroadcastChannel('daou-prompter.' + DECK_ID); } catch(e){}
+function publish(){
+  S.ts = Math.max(now(), (S.ts || 0) + 1);
+  save(KEY_SHARED, S);
+  if (bc) bc.postMessage({ from: ME, S });
+  if (window.PROMPTER_LINK) window.PROMPTER_LINK.send(S);
+  render();
+}
+function receive(ns, force){
+  if (!ns || (!force && (ns.ts || 0) < (S.ts || 0))) return;
+  S = ns; render();
+}
+window.PROMPTER = {
+  state: () => S,
+  fromLink(ns, force){ if (!ns || (!force && ns.ts <= S.ts)) return; receive(ns, force); if (S === ns) { save(KEY_SHARED, S); if (bc) bc.postMessage({ from: ME, S }); } },
+  onFile(i, m, src){ if (m < 0) SLIDES[i].img = src; else SLIDES[i].media[m].src = src; if (IS_SLV) fileIn(i, m); else if (m < 0 && Math.abs(i - S.i) < 2) render(); }
+};
+if (bc) bc.onmessage = e => { if (!e.data || e.data.from === ME) return; if (e.data.note) { if (IS_OP) toast(e.data.note, 5000); } else { const newer = e.data.S.ts > S.ts; receive(e.data.S); if (window.PROMPTER_LINK && IS_OP && newer) window.PROMPTER_LINK.send(S); } };
+addEventListener('storage', e => { if (e.key === KEY_SHARED && e.newValue) { try { receive(JSON.parse(e.newValue)); } catch(_){} } });
+
+/* ---------- 3. 이동 ---------- */
+const beatsOf = i => SLIDES[i] ? SLIDES[i].beats.length : 0;
+let lastSlide = -1, NOTE = S.note | 0;
+function go(i, b){
+  i = Math.min(Math.max(0, i), N - 1);
+  const nb = beatsOf(i);
+  if (b === 'last') b = Math.max(0, nb - 1);
+  b = Math.min(Math.max(0, b | 0), Math.max(0, nb - 1));
+  S.i = i; S.b = b; publish();
+}
+
+/* ---------- 3-2. 발표 화면(?mode=slides)의 영상 ----------
+   장표를 넘겨서 들어온 영상은 바로 재생. 창을 막 열었을 때와 1번 장표(오프닝)의 영상은 P 키나 조작자 버튼을 눌러야 재생. */
+const SHOW = { i: -1, vid: S.vid | 0 };
+function playVideos(on){
+  document.querySelectorAll('#slvBox video').forEach(v => {
+    if (!on) { v.pause(); return; }
+    v.play().catch(e => {
+      if (e.name !== 'NotAllowedError') return;
+      v.muted = true; v.play().catch(() => {});      // 브라우저가 소리 재생을 막으면 소리 없이라도 재생
+      if (bc) bc.postMessage({ from: ME, note: '소리가 막혔습니다 — 발표 화면을 한 번 클릭하세요' });
+      if (window.PROMPTER_LINK && !IS_OP) { S.note = (S.note | 0) + 1; publish(); }
+    });
+  });
+}
+function renderShow(sl){
+  if (SHOW.i !== S.i) {
+    const wait = SHOW.i < 0 || S.i === 0;
+    SHOW.i = S.i;
+    const box = $('#slvBox');
+    setImg(box.querySelector('img:not(.gif)'), sl);
+    box.querySelectorAll('.gif').forEach(g => g.remove());
+    box.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); });
+    sl.media.forEach(addMedia);
+    if (!wait) playVideos(true);
+  }
+  if (SHOW.vid !== (S.vid | 0)) { SHOW.vid = S.vid | 0; const v = $('#slvBox video'); if (v) playVideos(v.paused); }
+}
+function addMedia(c){
+      if (!c.src) return;
+      const v = document.createElement(c.kind === 'gif' ? 'img' : 'video');
+      Object.assign(v.style, { left: c.x * 100 + '%', top: c.y * 100 + '%', width: c.w * 100 + '%', height: c.h * 100 + '%' });
+      if (c.kind === 'gif') { v.className = 'gif'; v.alt = ''; }
+      else {
+        v.playsInline = true; v.preload = 'auto'; v.loop = c.loop; v.style.visibility = 'hidden';
+        if (c.kind === 'video') v.addEventListener('playing', () => { v.style.visibility = ''; });     // 재생 전에는 PDF의 정지 그림이 보이게
+      }
+      v.src = c.src;
+      $('#slvBox').append(v);
+}
+function fileIn(i, m){
+  if (i !== SHOW.i) return;
+  if (m < 0) { setImg($('#slvBox img:not(.gif)'), SLIDES[i]); return; }
+  addMedia(SLIDES[i].media[m]);
+  if (i > 0) playVideos(true);
+}
+const fsNow = () => (S.fsScr && S.fsScr[SCREEN]) || V.fs;
+function fontOf(scr, d){
+  const cur = (S.fsScr && S.fsScr[scr]) || (scr === SCREEN ? V.fs : 7.5);
+  const v = Math.round(Math.min(20, Math.max(3, cur + d)) * 10) / 10;
+  S.fsScr = Object.assign({}, S.fsScr, { [scr]: v }); publish();
+  toast((IS_OP ? '프롬프터 글자 ' : '글자 ') + v);
+}
+const act = {
+  nextBeat(){ if (S.b < beatsOf(S.i) - 1) go(S.i, S.b + 1); else if (S.i < N - 1) go(S.i + 1, 0); else toast('마지막입니다'); },
+  prevBeat(){ if (S.b > 0) go(S.i, S.b - 1); else if (S.i > 0) go(S.i - 1, 'last'); },
+  nextSlide(){ go(S.i + 1, 0); },
+  prevSlide(){ go(S.i - 1, 0); },
+  first(){ go(0, 0); }, last(){ go(N - 1, 0); },
+  black(){ S.black = !S.black; publish(); },
+  mode(){ S.mode = S.mode === 'beat' ? 'slide' : 'beat'; publish(); toast(S.mode === 'beat' ? '문장 모드' : '장표 모드'); },
+  timer(){ if (S.tStart) { S.tAcc += now() - S.tStart; S.tStart = null; } else S.tStart = now(); publish(); },
+  timerReset(){ S.tStart = null; S.tAcc = 0; publish(); toast('타이머 0'); },
+  font(d){ fontOf(IS_OP ? 'tab' : SCREEN, d); },
+  fontUp(){ fontOf(IS_OP ? 'tab' : SCREEN, +0.5); }, fontDown(){ fontOf(IS_OP ? 'tab' : SCREEN, -0.5); },
+  lines(n){ n = Math.min(6, Math.max(0, n)); reflow({ lines: n }); toast(n ? '한 번에 ' + n + '줄' : '문장 단위로'); },
+  linesUp(){ act.lines((S.lines | 0) + 1); }, linesDown(){ act.lines((S.lines | 0) - 1); },
+  thumbs(){ V.thumbs = V.thumbs === 'top' ? 'bottom' : 'top'; save(KEY_LOCAL, V); render(); },
+  mirror(){ V.mirror = !V.mirror; save(KEY_LOCAL, V); render(); },
+  // 프롬프터 유리에 비출 탭 화면을 조작자(맥)에서 뒤집기 — 서버 공유 상태로 탭에 전달
+  mirrorTab(){ S.mir = Object.assign({}, S.mir); S.mir.tab = !S.mir.tab; publish(); toast(S.mir.tab ? '프롬프터 반전 켬' : '프롬프터 반전 끔'); },
+  theme(){ V.theme = THEMES[(THEMES.indexOf(V.theme) + 1) % THEMES.length]; save(KEY_LOCAL, V); render(); toast('배경 ' + THEME_KO[V.theme]); },
+  fullscreen(){ const d=document, e=d.documentElement; const on=d.fullscreenElement||d.webkitFullscreenElement; try { if (on) { (d.exitFullscreen||d.webkitExitFullscreen).call(d); } else { const r=(e.requestFullscreen||e.webkitRequestFullscreen||e.webkitRequestFullScreen).call(e); if (r&&r.catch) r.catch(()=>{}); } } catch(x){ toast('이 브라우저는 전체화면을 지원하지 않아요'); } },
+  openScreen(){
+    let k = 2; try { k = (parseInt(localStorage.getItem('prompter.nextScreen') || '2', 10)) || 2; localStorage.setItem('prompter.nextScreen', String(k + 1)); } catch(e){}
+    const w = window.open(urlOf('screen=' + k), 'prompter' + k, 'popup,width=1280,height=720');
+    if (!w) toast('팝업이 막혔습니다 — 주소창 오른쪽에서 허용');
+  },
+  help(){ $('#help').classList.toggle('on'); },
+  openSlides(){ if (!window.open(urlOf('mode=slides'), 'slides' + DECK_ID, 'popup,width=1280,height=720')) toast('팝업이 막혔습니다 — 주소창 오른쪽에서 허용', 4000); },
+  openPrompter(){ if (!window.open(urlOf('screen=tab'), 'prompter' + DECK_ID, 'popup,width=1280,height=720')) toast('팝업이 막혔습니다 — 주소창 오른쪽에서 허용', 4000); },
+  home(){ location.href = 'index.html'; },
+  restart(){ S.tStart = null; S.tAcc = 0; S.black = false; go(0, 0); toast('처음으로 · 타이머 0'); },
+  video(){ if (!SLIDES[S.i].playable) { toast('이 장표에는 영상이나 소리가 없습니다'); return; } S.vid = (S.vid | 0) + 1; publish(); },
+  clicker(){ S.clicker = S.clicker === 'beat' ? 'slide' : 'beat'; publish(); }
+};
+
+/* ---------- 4. 그리기 ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+function fmt(ms){ const s = Math.floor(ms / 1000); return (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60); }
+function slideTitle(sl){ if (!sl) return ''; const t = sl.texts.filter(x => !/^\d+$/.test(x)); return (t[1] || t[0] || '').slice(0, 60); }
+function setImg(img, sl){ if (sl && sl.img) { img.src = sl.img; img.style.visibility = ''; } else { img.removeAttribute('src'); img.style.visibility = 'hidden'; } }
+
+function render(){
+  if (N) applyEdits();
+  document.body.classList.toggle('is-black', !!S.black);
+  document.body.classList.toggle('mirror', !IS_OP && (!!V.mirror !== !!(S.mir && S.mir[SCREEN])));
+  { const f = document.getElementById('opFs'); if (f) f.textContent = (S.fsScr && S.fsScr.tab) || 7.5; }
+  { const mb = document.getElementById('opMirror'); if (mb) { const on = !!(S.mir && S.mir.tab); mb.classList.toggle('on', on); mb.textContent = on ? '프롬프터 반전 켜짐 ⇋' : '프롬프터 좌우 반전'; } }
+  document.body.dataset.theme = THEMES.includes(V.theme) ? V.theme : 'ink';
+  if (!N) return;
+  const sl = SLIDES[S.i], nx = SLIDES[S.i + 1];
+  if (IS_RMT) {
+    $('#rmtInfo').textContent = pad(S.i + 1) + ' / ' + pad(N) + (sl.beats.length ? '   ·   문장 ' + (S.b + 1) + ' / ' + sl.beats.length : '');
+    const b = sl.beats[S.b]; $('#rmtLine').textContent = b ? plain(b.t) : '(대본 없음)';
+    return;
+  }
+  if (IS_SLV) return renderShow(sl);
+  if (IS_OP) { if (NOTE !== (S.note | 0)) { NOTE = S.note | 0; toast('소리가 막혔습니다 — 발표 화면을 한 번 클릭하세요', 5000); } return renderOp(sl, nx); }
+
+  const app = $('#app');
+  app.classList.toggle('thumbs-bottom', V.thumbs === 'bottom');
+  setImg($('#thumbNow img'), sl);
+  setImg($('#thumbNext img'), nx);
+  $('#thumbNext .lbl').textContent = nx ? '다음 ' + pad(nx.n) : '끝';
+  $('#thumbNow .lbl').textContent = '지금 ' + pad(sl.n);
+  const num = $('#num');
+  num.innerHTML = pad(S.i + 1) + '<small> / ' + pad(N) + '</small>';
+  if (lastSlide !== S.i) { num.classList.remove('flash'); void num.offsetWidth; num.classList.add('flash'); }
+  $('#prog i').style.width = (N > 1 ? (S.i / (N - 1)) * 100 : 100) + '%';
+
+  const stage = $('#stage'), track = $('#track');
+  stage.classList.toggle('slide-mode', S.mode === 'slide');
+  reportCh();
+  const key = [S.i, S.mode, fsNow(), S.lines, S.ch, track.clientWidth, stage.clientHeight].join('|');
+  if (track.dataset.key !== key) {
+    if (S.mode === 'slide') fitSlide(sl); else buildTrack(sl, fsUse());
+    track.dataset.key = key;
+    if (lastSlide !== S.i) { track.style.transition = 'none'; requestAnimationFrame(() => { track.style.transition = ''; }); }
+  }
+  track.querySelectorAll('.beat').forEach(el => {
+    const k = +el.dataset.k;
+    const d = k - S.b;
+    const lvl = (d === 0 ? ' cur' : d < 0 ? ' past' : '') + (d < -2 || d > 3 ? ' far' : '');
+    el.className = 'beat' + (sl.beats[k].gap ? ' gap' : '') + lvl;
+  });
+  layoutTrack();
+
+  const atEnd = !sl.beats.length || S.b >= sl.beats.length - 1;
+  const showEnd = atEnd && !!nx;
+  $('#endcue').classList.toggle('on', showEnd);
+  $('#thumbNext').classList.toggle('armed', showEnd);
+  if (nx) $('#endcue span').textContent = '→ ' + pad(nx.n) + '  ' + slideTitle(nx);
+  lastSlide = S.i;
+  tick();
+}
+
+function buildTrack(sl, fs){
+  const track = $('#track');
+  document.documentElement.style.setProperty('--fs', fs);
+  const maxW = track.clientWidth * 0.98;
+  if (S.lines) {                                             // 이 화면이 더 좁으면 글자를 줄여서 같은 줄 나눔을 지킨다
+    const wide = Math.max(1, ...sl.beats.flatMap(b => b.ls.map(l => unitW(l.join('')) + (l.length - 1) * .3)));
+    fs = Math.min(fs, maxW / wide / innerHeight * 100);
+    document.documentElement.style.setProperty('--fs', fs);
+  }
+  const px = fs * innerHeight / 100;
+  let h = '';
+  if (sl.cues.length) h += '<div class="cues">' + sl.cues.map(c => '<span class="cue">' + esc(c) + '</span>').join('') + '</div>';
+  if (sl.beats.length) h += sl.beats.map((b, k) => '<div class="beat' + (b.gap ? ' gap' : '') + '" data-k="' + k + '">' + linesHtml(b.ls || breakLines(b.t, px, maxW)) + '</div>').join('');
+  else h += '<div class="empty">대본 없음 — 장표/영상 진행<small>' + esc(sl.texts.slice(0, 3).join(' · ')) + '</small></div>';
+  track.innerHTML = h;
+}
+function fitSlide(sl){
+  // 장표 모드: 장표 대본 전체가 들어가도록 글자를 줄임 (설정 크기보다 커지지는 않음), 줄바꿈도 크기에 맞춰 다시 계산
+  const room = $('#stage').clientHeight * 0.92 - $('#endcue').offsetHeight;
+  let fs = fsUse(); buildTrack(sl, fs);
+  while ($('#track').scrollHeight > room && fs > 2.5) { fs -= 0.25; buildTrack(sl, fs); }
+}
+function layoutTrack(){
+  const stage = $('#stage'), track = $('#track');
+  const H = stage.clientHeight;
+  if (S.mode === 'slide') { track.style.transform = 'translateY(' + (H * 0.04) + 'px)'; return; }
+  // 지금 문장의 가운데를 화면 세로 가운데에 고정 (장표 넘김 막대가 떠 있으면 그만큼 위로)
+  const cur = track.querySelector('.beat.cur');
+  const end = $('#endcue');
+  // 카메라 렌즈가 화면 가운데에 있으므로, 지금 문장의 가운데를 「창 전체」의 세로 가운데에 맞춘다 (썸네일 줄 높이와 상관없이)
+  const center = innerHeight / 2 - stage.getBoundingClientRect().top;
+  let y = H * 0.15;
+  if (cur) {
+    y = center - (cur.offsetTop + cur.offsetHeight / 2);
+    y = Math.min(y, H * 0.93 - cur.offsetTop - cur.offsetHeight);      // 줄이 많아 가운데에 두면 잘릴 때는 화면 안으로 옮김
+    y = Math.max(y, H * 0.05 - cur.offsetTop);
+  }
+  track.style.transform = 'translateY(' + Math.round(y) + 'px)';
+}
+
+function renderOp(sl, nx){
+  setImg($('#opNowFig img'), sl); setImg($('#opNextFig img'), nx);
+  $('#opNowFig figcaption').textContent = '지금 ' + pad(sl.n) + '  ' + slideTitle(sl);
+  $('#opNextFig figcaption').textContent = nx ? '다음 ' + pad(nx.n) + '  ' + slideTitle(nx) : '마지막 장표';
+  const b = sl.beats[S.b], b2 = sl.beats[S.b + 1];
+  $('#opCur').innerHTML = (b ? esc(plain(b.t)) : '<span style="color:#777">대본 없음 — 장표/영상 진행</span>') +
+    '<span class="nx">' + (b2 ? '다음: ' + esc(plain(b2.t)) : (nx ? '▶ 다음은 장표 넘김 → ' + pad(nx.n) : '— 끝 —')) + '</span>';
+  $('#opNum').textContent = pad(S.i + 1) + ' / ' + pad(N);
+  $('#opLines').innerHTML = [0, 1, 2, 3, 4, 5, 6].map(n => '<button data-lines="' + n + '"' + (n === (S.lines | 0) ? ' class="on"' : '') + '>' + (n ? n + '줄' : '문장대로') + '</button>').join('');
+  $('#opVideo').disabled = !sl.playable; $('#opVideo').style.opacity = sl.playable ? '' : .4;
+  $('#opClicker').textContent = '발표 화면 리모컨: ' + (S.clicker === 'beat' ? '문장마다' : '장표마다');
+  $('#opBlack').classList.toggle('on', !!S.black);
+  $('#opTimer').textContent = S.tStart ? '타이머 일시정지(S)' : '타이머 시작(S)';
+  const list = $('#opList');
+  if (!list.dataset.built) {
+    list.innerHTML = SLIDES.map((s, i) =>
+      '<div class="opSlide" data-i="' + i + '"><h4 data-i="' + i + '" data-k="0"><b>' + pad(s.n) + '</b>' + esc(slideTitle(s)) + '<span class="opEdit" data-edit="' + i + '">✎ 대본 수정</span></h4>' +
+      s.cues.map(c => '<div class="opCue">[' + esc(c) + ']</div>').join('') +
+      (s.beats.length ? s.beats.map((x, k) => '<div class="opBeat" data-i="' + i + '" data-k="' + k + '">' + esc(plain(x.t)) + '</div>').join('') : '<div class="opBeat" data-i="' + i + '" data-k="0" style="color:#555">(대본 없음)</div>') +
+      '</div>').join('');
+    list.dataset.built = '1';
+    if (!list.dataset.wired) { list.dataset.wired = '1';
+      list.addEventListener('click', e => {
+        if (e.target.closest('.opEditor')) {
+          const sv = e.target.closest('[data-save]'), cc = e.target.closest('[data-cancel]'), rs = e.target.closest('[data-reset]');
+          if (sv) { const i = +sv.dataset.save; S.edits = Object.assign({}, S.edits, { [i]: list.querySelector('.opEditor textarea').value }); list.dataset.built = ''; publish(); toast('대본 수정 반영'); }
+          else if (rs) { const i = +rs.dataset.reset; const ed = Object.assign({}, S.edits); delete ed[i]; S.edits = ed; list.dataset.built = ''; publish(); toast('원래 대본으로'); }
+          else if (cc) { list.dataset.built = ''; render(); }
+          return;
+        }
+        const ed = e.target.closest('[data-edit]');
+        if (ed) {
+          e.stopPropagation();
+          const i = +ed.dataset.edit, box = list.querySelector('.opSlide[data-i="' + i + '"]');
+          box.innerHTML = '<h4><b>' + pad(SLIDES[i].n) + '</b>' + esc(slideTitle(SLIDES[i])) + '</h4><div class="opEditor"><textarea>' + esc(notesOf(i)) + '</textarea>' +
+            '<div class="opEdBtns"><button data-save="' + i + '">저장 (모든 화면 반영)</button><button data-cancel="1">취소</button>' +
+            ((S.edits && Object.prototype.hasOwnProperty.call(S.edits, i)) ? '<button data-reset="' + i + '">원래 대본으로</button>' : '') + '</div></div>';
+          const ta = box.querySelector('textarea'); ta.style.height = Math.max(160, ta.scrollHeight + 10) + 'px'; ta.focus();
+          return;
+        }
+        const t = e.target.closest('[data-i]'); if (t) go(+t.dataset.i, +t.dataset.k);
+      });
+    }
+  }
+  list.querySelectorAll('.opSlide').forEach(el => el.classList.toggle('now', +el.dataset.i === S.i));
+  list.querySelectorAll('.opBeat').forEach(el => el.classList.toggle('cur', +el.dataset.i === S.i && +el.dataset.k === S.b));
+  const c = list.querySelector('.opBeat.cur') || list.querySelector('.opSlide.now');
+  if (c && lastSlide !== S.i + ':' + S.b) { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  lastSlide = S.i + ':' + S.b;
+  tick();
+}
+
+function tick(){
+  const ms = S.tAcc + (S.tStart ? now() - S.tStart : 0);
+  const d = new Date();
+  if (IS_OP) { $('#opTime').textContent = '⏱ ' + fmt(ms); return; }
+  const t = $('#timer'); t.textContent = fmt(ms); t.classList.toggle('paused', !S.tStart);
+  $('#clock').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+setInterval(tick, 500);
+
+let toastT;
+function toast(msg, ms = 900){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
+
+/* ---------- 5. 키보드·클리커 ---------- */
+let digits = '', digitT;
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) return;   // 대본 수정 중에는 단축키 끔
+  const k = e.key;
+  if (/^[0-9]$/.test(k)) { digits += k; clearTimeout(digitT); digitT = setTimeout(() => digits = '', 2500); toast(digits + '번 장표 → Enter'); e.preventDefault(); return; }
+  if (k === 'Enter' && digits) { go(parseInt(digits, 10) - 1, 0); digits = ''; e.preventDefault(); return; }
+  const map = {
+    'ArrowRight':'nextBeat', ' ':'nextBeat', 'PageDown':'nextBeat', 'Enter':'nextBeat',
+    'ArrowLeft':'prevBeat', 'PageUp':'prevBeat', 'Backspace':'prevBeat',
+    'ArrowDown':'nextSlide', 'ArrowUp':'prevSlide', 'Home':'first', 'End':'last',
+    'b':'black', 'B':'black', '.':'black', 'v':'mode', 'V':'mode', 's':'timer', 'S':'timer', 'r':'timerReset', 'R':'timerReset',
+    't':'thumbs', 'T':'thumbs', 'm':'mirror', 'M':'mirror', 'c':'theme', 'C':'theme', 'p':'video', 'P':'video', 'f':'fullscreen', 'F':'fullscreen', 'o':'openScreen', 'O':'openScreen',
+    'h':'help', 'H':'help', '?':'help', '[':'linesDown', ']':'linesUp', 'Escape':'_esc'
+  };
+  if (k === '+' || k === '=') { act.font(+0.5); e.preventDefault(); return; }
+  if (k === '-' || k === '_') { act.font(-0.5); e.preventDefault(); return; }
+  let a = map[k];
+  if (IS_SLV) { hideHint(); if (S.clicker !== 'beat') a = { nextBeat: 'nextSlide', prevBeat: 'prevSlide' }[a] || a; }   // 발표 화면의 리모컨은 장표 단위가 기본
+  if (a === '_esc') { $('#help').classList.remove('on'); return; }
+  if (a) { act[a](); e.preventDefault(); }
+});
+const hideHint = () => { const h = $('#slvHint'); if (!h) return false; h.remove(); document.querySelectorAll('#slvBox video').forEach(v => { v.muted = false; }); return true; };
+document.addEventListener('click', e => { if (IS_SLV) { if (hideHint()) act.fullscreen(); else act[S.clicker === 'beat' ? 'nextBeat' : 'nextSlide'](); return; } const b = e.target.closest('[data-act]'); if (b) act[b.dataset.act](); const l = e.target.closest('[data-lines]'); if (l) act.lines(+l.dataset.lines); });
+// 발표자 화면: 클릭하면 다음 문장 (조작자 화면은 버튼으로)
+$('#stage').addEventListener('click', () => { if (!IS_OP && !IS_SLV) act.nextBeat(); });
+document.addEventListener('contextmenu', e => { if (IS_SLV) { e.preventDefault(); act[S.clicker === 'beat' ? 'prevBeat' : 'prevSlide'](); } });
+// 마우스 옆 버튼: 뒤로 = 발표 화면의 영상 재생/멈춤, 앞으로 = 다음 문장 (브라우저 「뒤로 가기」는 막음)
+['mousedown', 'mouseup', 'auxclick'].forEach(t => addEventListener(t, e => {
+  if (e.button !== 3 && e.button !== 4) return;
+  e.preventDefault(); e.stopPropagation();
+  if (t === 'mouseup') { if (e.button === 3) act.video(); else act.nextBeat(); }
+}, true));
+$('#stage').addEventListener('contextmenu', e => { e.preventDefault(); act.prevBeat(); });
+
+document.addEventListener('fullscreenchange', () => document.body.classList.toggle('is-fs', !!document.fullscreenElement));
+let curT; addEventListener('mousemove', () => { document.body.classList.remove('hide-cursor'); clearTimeout(curT); curT = setTimeout(() => document.body.classList.add('hide-cursor'), 2000); });
+let rzT; addEventListener('resize', () => { if (IS_OP) return; clearTimeout(rzT); rzT = setTimeout(render, 120); });
+
+// 태블릿 화면이 저절로 꺼지지 않게 (지원하는 브라우저만)
+const awake = () => { if (navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => {}); };
+awake(); document.addEventListener('visibilitychange', awake); document.addEventListener('click', awake, { once: true });
+
+/* ---------- 6. 시작 ---------- */
+if (IS_RMT) { document.body.classList.add('rmt'); document.title = '프롬프터 — 리모컨'; }
+else if (IS_SLV) { document.body.classList.add('slv'); document.title = '프롬프터 — 발표 화면'; }
+else if (IS_OP) { document.body.classList.add('op'); document.title = '프롬프터 — 조작자'; }
+else { $('#screenTag').textContent = '화면 ' + SCREEN + ' · H 도움말'; document.title = '프롬프터 — 화면 ' + SCREEN; }
+$('#built').textContent = window.PROMPTER_BUILT ? '대본 갱신 시각: ' + window.PROMPTER_BUILT + ' · 슬라이드 ' + N + '장' : '';
+SLIDES.forEach(s => { if (s.img) { const im = new Image(); im.src = s.img; } });   // 이미지 미리 불러오기
+render();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (!IS_OP) { $('#track').dataset.key = ''; render(); } });
+};
+</script>
+<script type="module">
+import { loadDeck } from './deck.js';
+import { ready } from './cloud.js';
+import * as link from './link.js';
+import { qrSvg } from './qr.js';
+import { SITE } from './config.js';
+const $ = s => document.querySelector(s), qs = new URLSearchParams(location.search), id = qs.get('deck');
+const fail = m => { document.body.innerHTML = '<p style="font-size:20px;padding:40px;line-height:1.7"></p>'; const p = document.body.firstChild; p.textContent = m + ' '; const a = document.createElement('a'); a.href = 'index.html'; a.textContent = '첫 화면으로'; a.style.color = '#ffd400'; p.append(a); };
+function start(deck, slides, state, skew){
+  window.PROMPTER_DECK = deck.id; window.PROMPTER_DATA = slides; window.PROMPTER_STATE = state; window.PROMPTER_SKEW = skew;
+  window.PROMPTER_BUILT = new Date(deck.created).toLocaleString('ko-KR');
+  document.documentElement.style.setProperty('--ar', deck.ar);
+  window.startPrompter();
+}
+
+/* 조작자 화면 오른쪽의 QR */
+const ROLES = [['p', 'prompter', '프롬프터'], ['r', 'remote', '리모컨'], ['s', 'slides', '발표 화면'], ['o', 'operator', '조작자 2']];
+function qrPanel(deck){
+  const box = $('#opQr');
+  if (!ready()) { box.innerHTML = '<p>QR로 다른 기기를 연결하는 기능은 구글 스크립트를 붙이면 켜져요.</p>'; return; }
+  let peers = [], key = link.room();
+  const urlOf = c => SITE + '#' + c + key, big = $('#bigQr');
+  const host = link.host({
+    deck, getState: () => window.PROMPTER.state(), onState: S => window.PROMPTER.fromLink(S), onPeers: p => { peers = p; count(); },
+    onError: m => { const e = box.querySelector('.err'); if (e) e.textContent = m; },
+  });
+  window.PROMPTER_LINK = host;
+  function count(){
+    for (const [c, role] of ROLES) {
+      const el = box.querySelector('[data-c="' + c + '"]'), l = peers.filter(p => p.role === role), left = l.find(p => p.sent < p.total);
+      el.classList.toggle('on', !!l.length);
+      el.querySelector('small').textContent = !l.length ? '연결 전' : l.length + '대 연결됨' + (left ? ' · 자료 ' + Math.floor(left.sent / left.total * 100) + '%' : '');
+    }
+  }
+  function draw(){
+    box.innerHTML = ROLES.map(([c, , ko]) => '<div class="q" data-c="' + c + '" title="누르면 크게 보여요">' + qrSvg(urlOf(c)) + ko + '<small></small></div>').join('') +
+      '<p class="err"></p><button data-q="mic">연결이 안 되나요?</button><button data-q="new">QR 새로 만들기</button>';
+    count();
+  }
+  box.addEventListener('click', async e => {
+    const q = e.target.closest('.q'), b = e.target.closest('[data-q]');
+    if (q) {
+      const r = ROLES.find(x => x[0] === q.dataset.c);
+      big.innerHTML = '<div>' + r[2] + '</div>' + qrSvg(urlOf(r[0])) + '<button>주소 복사</button>'; big.classList.add('on');
+      big.querySelector('button').onclick = async ev => { ev.stopPropagation(); const t = ev.target; try { await navigator.clipboard.writeText(urlOf(r[0])); t.textContent = '복사했어요'; } catch (x) { t.textContent = urlOf(r[0]); } };
+    } else if (b && b.dataset.q === 'new') {
+      if (confirm('QR을 새로 만들까요?\n지금 연결된 기기는 끊기고, 새 QR을 다시 찍어야 해요.')) { key = host.renew(); draw(); }
+    } else if (b && confirm('같은 와이파이인데도 연결이 안 되면 마이크 권한을 허용해 보세요.\n브라우저는 이 권한이 있어야 이 컴퓨터의 와이파이 주소를 다른 기기에 알려 줘요. 소리는 녹음하지 않고 마이크는 바로 꺼요.\n\n권한 창을 열까요?')) {
+      try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); b.textContent = '허용됨 — 기기를 새로고침하세요'; }
+      catch (x) { b.textContent = '마이크 권한이 막혀 있어요'; }
+    }
+  });
+  big.addEventListener('click', () => big.classList.remove('on'));
+  addEventListener('keydown', e => { if (e.key === 'Escape') big.classList.remove('on'); });
+  draw();
+}
+
+/* QR로 들어온 기기 */
+function join(){
+  const role = qs.get('mode') || 'prompter', early = [];
+  document.body.classList.add('guest');
+  const put = (k, blob) => { const [i, , m] = k.split('.'); window.PROMPTER.onFile(+i, m === undefined ? -1 : +m, URL.createObjectURL(blob)); };
+  window.PROMPTER_LINK = link.guest({
+    room: location.hash.slice(1), role,
+    onDeck(deck, S, skew){ start(deck, deck.slides.map(s => ({ ...s, img: '' })), S, skew); early.splice(0).forEach(a => put(...a)); },
+    onState: (S, force) => window.PROMPTER.fromLink(S, force),
+    onFile: (k, blob) => window.PROMPTER ? put(k, blob) : early.push([k, blob]),
+    onStatus: m => { $('#net').textContent = m; $('#net').classList.toggle('on', !!m); },
+  });
+}
+
+try {
+  if (qs.has('join')) join();
+  else {
+    const deck = id && await loadDeck(id);
+    if (!deck) fail('이 브라우저에 저장된 자료를 찾지 못했어요.');
+    else {
+      const slides = deck.slides.map(s => ({ n: s.n, img: URL.createObjectURL(s.img), texts: s.texts, notes: s.notes, media: s.media.map(({ blob, ...m }) => ({ ...m, src: URL.createObjectURL(blob) })) }));
+      start(deck, slides);
+      if (qs.get('mode') === 'operator') qrPanel(deck);
+    }
+  }
+} catch (e) { console.error(e); fail('자료를 열지 못했어요. ' + e.message); }
+</script>
+</body>
+</html>
